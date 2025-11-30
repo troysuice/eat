@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>在地隱藏版美食小幫手</title>
+    
+    <!-- PWA & Mobile Settings -->
+    <meta name="theme-color" content="#ff8c42">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="description" content="快速搜尋在地隱藏版美食，口袋名單隨手查！">
+
+    <!-- Emoji Favicon (使用 Data URI 生成圖示，不需要額外圖片檔) -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍜</text></svg>">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22 style=%22background-color: white;%22><rect width=%22100%22 height=%22100%22 fill=%22white%22/><text x=%2250%22 y=%2250%22 font-size=%2270%22 text-anchor=%22middle%22 dy=%22.35em%22>🍜</text></svg>">
+
+    <!-- PapaParse CDN for CSV Parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+
+    <style>
+        /* CSS Variables - 暖色系美食風格 */
+        :root {
+            --primary-color: #ff6b6b;   /* 鮮豔紅 - 食慾感 */
+            --secondary-color: #ffcc5c; /* 溫暖黃 */
+            --bg-color: #f7f9fc;
+            --card-bg: #ffffff;
+            --text-main: #2d3436;
+            --text-sub: #636e72;
+            --accent-green: #4ecdc4;    /* 點綴色 */
+            --shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+            --radius: 16px;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            overflow-x: hidden; /* 禁止左右捲動 */
+        }
+
+        /* Container */
+        .container {
+            max-width: 600px; /* 手機優先，但在桌機也不會太寬 */
+            margin: 0 auto;
+            padding: 20px;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Header */
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding-top: 10px;
+        }
+
+        h1 {
+            font-size: 1.8rem;
+            margin: 0;
+            color: var(--primary-color);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        h1 span {
+            font-size: 2rem;
+        }
+
+        .subtitle {
+            font-size: 0.9rem;
+            color: var(--text-sub);
+            margin-top: 5px;
+        }
+
+        /* Search Box Area */
+        .search-area {
+            position: sticky;
+            top: 10px;
+            z-index: 100;
+            background: rgba(247, 249, 252, 0.95);
+            backdrop-filter: blur(5px);
+            padding: 10px 0;
+            border-radius: var(--radius);
+        }
+
+        .input-group {
+            display: flex;
+            gap: 10px;
+            box-shadow: var(--shadow);
+            border-radius: 50px;
+            background: white;
+            padding: 5px;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            border: none;
+            padding: 15px 20px;
+            font-size: 1rem;
+            border-radius: 50px;
+            outline: none;
+            color: var(--text-main);
+        }
+
+        input[type="text"]::placeholder {
+            color: #b2bec3;
+        }
+
+        button#searchBtn {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 0 25px;
+            border-radius: 50px;
+            font-weight: bold;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: transform 0.1s ease, background-color 0.2s;
+            white-space: nowrap;
+        }
+
+        button#searchBtn:active {
+            transform: scale(0.95);
+            background-color: #ff5252;
+        }
+
+        /* Status & Loading */
+        #status-msg {
+            text-align: center;
+            margin: 20px 0;
+            font-size: 0.95rem;
+            color: var(--text-sub);
+            min-height: 20px;
+        }
+
+        .loading-spinner {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid rgba(255,107,107, 0.3);
+            border-radius: 50%;
+            border-top-color: var(--primary-color);
+            animation: spin 1s ease-in-out infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Result Cards */
+        .card-list {
+            display: grid;
+            gap: 20px;
+            padding-bottom: 40px;
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: var(--radius);
+            padding: 20px;
+            box-shadow: var(--shadow);
+            transition: transform 0.2s;
+            position: relative;
+            overflow: hidden;
+            border-left: 5px solid var(--secondary-color);
+        }
+
+        .card:hover {
+            transform: translateY(-2px);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 12px;
+        }
+
+        .shop-name {
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: var(--text-main);
+            margin: 0;
+        }
+
+        .tag-location {
+            background-color: #eee;
+            color: var(--text-sub);
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 0.8rem;
+            font-weight: 500;
+            white-space: nowrap;
+        }
+
+        .featured-dish {
+            background-color: #fff0f0;
+            color: var(--primary-color);
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 0.95rem;
+            margin-bottom: 15px;
+            display: inline-block;
+        }
+
+        .info-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+            font-size: 0.9rem;
+            color: var(--text-sub);
+        }
+
+        .icon {
+            font-style: normal;
+        }
+
+        a.phone-link {
+            color: var(--accent-green);
+            text-decoration: none;
+            font-weight: 600;
+            border-bottom: 1px dashed var(--accent-green);
+            padding-bottom: 1px;
+        }
+
+        a.phone-link:active {
+            background-color: #e6fffa;
+        }
+
+        /* Empty State */
+        .empty-state {
+            text-align: center;
+            color: var(--text-sub);
+            margin-top: 40px;
+        }
+        .empty-emoji {
+            font-size: 3rem;
+            display: block;
+            margin-bottom: 10px;
+        }
+
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1><span>🍱</span> 在地隱藏美食</h1>
+        <div class="subtitle">輸入地點，挖掘巷弄好滋味</div>
+    </header>
+
+    <div class="search-area">
+        <div class="input-group">
+            <input type="text" id="locationInput" placeholder="輸入地點 (例: 台南, 大安區)" autocomplete="off">
+            <button id="searchBtn">搜尋</button>
+        </div>
+    </div>
+
+    <div id="status-msg"></div>
+
+    <div id="results" class="card-list">
+        <!-- Results will be injected here -->
+    </div>
+</div>
+
+<script>
+    // ==========================================
+    // CONFIG: 請在此處填入您的 Google Sheet CSV 連結
+    // ==========================================
+    // 原始 Google Sheet 連結
+    const SHEET_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQU3uSSJmeBe-v_WwkrO1I_S5BPHAhHll02CfPtBXd366SIZV0MPzV6D_FS8wsMZPZruNM8ckrV8ZrS/pub?gid=0&single=true&output=csv'; 
+    
+    // 使用 CORS Proxy (AllOrigins) 來解決跨網域讀取問題
+    // 這樣可以避免直接讀取 Google Sheet 時被瀏覽器擋下來
+    const GOOGLE_SHEET_CSV_URL = 'https://api.allorigins.win/raw?url=' + encodeURIComponent(SHEET_URL);
+
+    // 模擬資料 (如果沒有提供 CSV URL 時使用，做為備援)
+    const MOCK_DATA = [
+        { "美食店名": "阿婆古早味乾麵", "特色餐點": "麻醬麵、滷味拼盤", "地點": "台北市大安區", "營業時間": "06:00-14:00", "電話": "02-1234-5678" },
+        { "美食店名": "巷弄深夜食堂", "特色餐點": "日式關東煮、烤飯糰", "地點": "台北市信義區", "營業時間": "18:00-01:00", "電話": "0912-345-678" },
+        { "美食店名": "台南安平蝦捲王", "特色餐點": "黃金蝦捲、虱目魚丸湯", "地點": "台南市安平區", "營業時間": "10:00-20:00", "電話": "06-888-9999" },
+        { "美食店名": "胖子修行動餐車", "特色餐點": "手工糯米腸、花生大腸", "地點": "台中市西區 (流動)", "營業時間": "15:00-售完", "電話": "0988-777-666" },
+        { "美食店名": "大安臭豆腐", "特色餐點": "脆皮臭豆腐", "地點": "台北市大安區", "營業時間": "15:00-22:00", "電話": "02-2345-6789" }
+    ];
+
+    // DOM Elements
+    const searchBtn = document.getElementById('searchBtn');
+    const locationInput = document.getElementById('locationInput');
+    const resultsContainer = document.getElementById('results');
+    const statusMsg = document.getElementById('status-msg');
+
+    // State
+    let allData = [];
+    let isDataLoaded = false;
+
+    // Initialize
+    window.addEventListener('DOMContentLoaded', () => {
+        loadData();
+    });
+
+    // Event Listeners
+    searchBtn.addEventListener('click', performSearch);
+    locationInput.addEventListener('keyup', (e) => {
+        if (e.key === 'Enter') performSearch();
+    });
+
+    // Load Data Function
+    function loadData() {
+        if (!SHEET_URL) {
+            console.log("未設定 CSV URL，使用模擬資料模式");
+            allData = MOCK_DATA;
+            isDataLoaded = true;
+            statusMsg.textContent = "✨ 測試模式：已載入模擬資料，請試著搜尋「大安」或「台南」";
+            return;
+        }
+
+        statusMsg.innerHTML = '<span class="loading-spinner"></span> 資料讀取中...';
+
+        Papa.parse(GOOGLE_SHEET_CSV_URL, {
+            download: true,
+            header: true, // 假設第一行是標題
+            skipEmptyLines: true,
+            complete: function(results) {
+                console.log("CSV Loaded:", results.data);
+                if (results.data && results.data.length > 0) {
+                    allData = results.data;
+                    isDataLoaded = true;
+                    statusMsg.textContent = "✅ 美食資料庫已更新！請輸入地點開始搜尋。";
+                } else {
+                    statusMsg.textContent = "⚠️ 無法讀取資料，或表單是空的。";
+                }
+            },
+            error: function(err) {
+                console.error("Error parsing CSV:", err);
+                
+                // 嘗試解析錯誤原因
+                let errorMsg = "Network Error";
+                if (err && err.message) {
+                    errorMsg = err.message;
+                } else if (err && err.type) {
+                     // 針對 ProgressEvent 顯示更友善的訊息
+                    errorMsg = "無法連線至 Google Sheet，請檢查網路或 CORS 設定";
+                }
+                
+                statusMsg.innerHTML = `❌ 資料載入失敗。<br><small style="color:#999">原因: ${errorMsg}</small>`;
+            }
+        });
+    }
+
+    // Search Logic
+    function performSearch() {
+        if (!isDataLoaded) {
+            // 如果還在載入中或失敗，再次嘗試載入
+            if(statusMsg.textContent.includes('失敗')) {
+                loadData();
+                return;
+            }
+            alert("資料尚未載入完畢，請稍候...");
+            return;
+        }
+
+        const keyword = locationInput.value.trim().toLowerCase();
+        
+        if (!keyword) {
+            statusMsg.textContent = "👇 請輸入地點關鍵字";
+            return;
+        }
+
+        statusMsg.textContent = `🔍 正在搜尋包含「${keyword}」的地點...`;
+        
+        // Filter Data (Fuzzy Search on '地點' column)
+        // 注意：這裡假設 CSV 欄位名稱是中文，必須與 Google Sheet 表頭完全一致
+        const filtered = allData.filter(item => {
+            const location = item['地點'] || ""; 
+            return location.toLowerCase().includes(keyword);
+        });
+
+        renderCards(filtered);
+    }
+
+    // Render Cards
+    function renderCards(data) {
+        resultsContainer.innerHTML = '';
+
+        if (data.length === 0) {
+            resultsContainer.innerHTML = `
+                <div class="empty-state">
+                    <span class="empty-emoji">🤷‍♂️</span>
+                    <p>哎呀！這個地點還沒有隱藏美食紀錄。<br>試試看別的關鍵字？</p>
+                </div>
+            `;
+            statusMsg.textContent = "";
+            return;
+        }
+
+        statusMsg.textContent = `🎉 找到 ${data.length} 筆美食資料！`;
+
+        data.forEach(item => {
+            // 安全性檢查：如果欄位缺漏，給予預設值
+            const name = item['美食店名'] || '未命名店家';
+            const feature = item['特色餐點'] || '無特別說明';
+            const location = item['地點'] || '未知地點';
+            const hours = item['營業時間'] || '以現場為主';
+            const phone = item['電話'] || '';
+
+            const card = document.createElement('div');
+            card.className = 'card';
+            
+            // 手機版點擊撥號邏輯
+            const phoneHtml = phone 
+                ? `<a href="tel:${phone}" class="phone-link">${phone}</a>` 
+                : '<span>無電話資料</span>';
+
+            card.innerHTML = `
+                <div class="card-header">
+                    <h3 class="shop-name">${name}</h3>
+                    <span class="tag-location">📍 ${location}</span>
+                </div>
+                <div class="featured-dish">✨ 必吃：${feature}</div>
+                <div class="info-row">
+                    <span class="icon">🕒</span> ${hours}
+                </div>
+                <div class="info-row">
+                    <span class="icon">📞</span> ${phoneHtml}
+                </div>
+            `;
+
+            resultsContainer.appendChild(card);
+        });
+    }
+</script>
+
+</body>
+</html>
